@@ -12,6 +12,7 @@ import os
 import stat
 import sys
 import tempfile
+import unicodedata
 
 LINE = (
     "Your session has expired. Please log in again \u2014 your "
@@ -22,19 +23,41 @@ LINE = (
 MAX_CHARS = 199
 
 
-def main() -> int:
+def validate() -> str | None:
+    """Validate LINE; return an error message, or None if it is valid."""
     if not LINE or not LINE.strip():
-        print("error: line is empty or only whitespace", file=sys.stderr)
-        return 1
+        return "error: line is empty or only whitespace"
     if len(LINE) > MAX_CHARS:
-        print(
-            f"error: line is {len(LINE)} characters, over the {MAX_CHARS} limit",
-            file=sys.stderr,
+        return (
+            f"error: line is {len(LINE)} characters, over the {MAX_CHARS} limit"
         )
-        return 1
     if "\n" in LINE or "\r" in LINE:
-        print("error: line must be a single line", file=sys.stderr)
+        return "error: line must be a single line"
+    bad = [ch for ch in LINE if unicodedata.category(ch) == "Cc"]
+    if bad:
+        return (
+            "error: line contains control character(s): "
+            + ", ".join(f"U+{ord(ch):04X}" for ch in bad)
+        )
+    return None
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = list(sys.argv[1:] if argv is None else argv)
+    check_only = args == ["--check"]
+    if args and not check_only:
+        print(f"error: unexpected arguments: {' '.join(args)}", file=sys.stderr)
+        return 2
+
+    error = validate()
+    if error is not None:
+        print(error, file=sys.stderr)
         return 1
+
+    if check_only:
+        print(LINE)
+        print(f"{len(LINE)} characters")
+        return 0
 
     out_dir = os.environ.get("MAKEFUN_OUTPUT_DIR", "/output")
     os.makedirs(out_dir, exist_ok=True)
